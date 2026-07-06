@@ -11,3 +11,5 @@ pnpm-debug.log*
 *.tsbuildinfo
 .DS_Store
 .vercel
+outputs/
+work/
