@@ -1,5 +1,7 @@
 # StadiumAI
 
+Live deployment: https://competition-final-validation-rules.vercel.app
+
 ## Challenge Vertical
 Smart Stadiums & Tournament Operations
 
@@ -124,6 +126,8 @@ npm run build
 
 ## Deployment
 The app is a static Vite build and is ready for Vercel or Netlify.
+
+Verified production URL: https://competition-final-validation-rules.vercel.app
 
 Vercel:
 - Build command: `pnpm run build`

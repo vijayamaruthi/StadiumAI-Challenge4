@@ -1,5 +1,7 @@
 # StadiumAI Testing Checklist
 
+Verified production URL: https://competition-final-validation-rules.vercel.app
+
 ## Required Commands
 Run before deployment:
 
@@ -26,7 +28,8 @@ Verified:
 ✓ Dashboard working  
 ✓ Mobile responsive  
 ✓ Accessibility checked  
-✓ Build successful
+✓ Build successful  
+✓ Public Vercel deployment checked
 
 ## Judge Simulation Checklist
 1. Homepage immediately explains the smart stadium problem, AI capabilities, and purpose.
