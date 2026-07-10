@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import type { CrowdLevel, Language } from '../types';
 import { cn } from '../utils/format';
 
@@ -31,6 +32,10 @@ function crowdBadgeClasses(level: CrowdLevel): string {
   );
 }
 
-export function CrowdBadge({ level, language }: CrowdBadgeProps) {
-  return <span className={crowdBadgeClasses(level)}>{labels[language][level]}</span>;
+function CrowdBadgeComponent({ level, language }: CrowdBadgeProps) {
+  const className = useMemo(() => crowdBadgeClasses(level), [level]);
+
+  return <span className={className}>{labels[language][level]}</span>;
 }
+
+export const CrowdBadge = memo(CrowdBadgeComponent);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { AlertsPanel } from '../components/AlertsPanel';
 import { AssistantPanel } from '../components/AssistantPanel';
 import { CrowdStatusPanel } from '../components/CrowdStatusPanel';
@@ -11,7 +11,7 @@ import { facilities, matchInfo, navigationPoints, baseZones } from '../data/stad
 import { uiText } from '../data/i18n';
 import { useCrowdSimulation } from '../hooks/useCrowdSimulation';
 import type { Language, UserRole } from '../types';
-import { recommendCrowdActions } from '../utils/crowd';
+import { analyzeCrowds, createZoneMap } from '../utils/crowd';
 import { getZoneName } from '../utils/format';
 
 export function DashboardPage() {
@@ -24,19 +24,37 @@ export function DashboardPage() {
   const zones = useCrowdSimulation(baseZones, demoMode);
   const text = uiText[language];
 
-  const recommendations = useMemo(() => recommendCrowdActions(zones, role), [role, zones]);
-  const selectedZone = zones.find((zone) => zone.id === selectedZoneId) ?? zones[0];
+  const crowdAnalysis = useMemo(() => analyzeCrowds(zones, role), [role, zones]);
+  const recommendations = crowdAnalysis.recommendations;
+  const zoneMap = useMemo(() => createZoneMap(zones), [zones]);
+  const selectedZone = useMemo(() => zoneMap.get(selectedZoneId) ?? zones[0], [selectedZoneId, zoneMap, zones]);
 
-  function handleRunDrill() {
+  const handleLanguageChange = useCallback((nextLanguage: Language) => {
+    setLanguage(nextLanguage);
+  }, []);
+
+  const handleRoleChange = useCallback((nextRole: UserRole) => {
+    setRole(nextRole);
+  }, []);
+
+  const handleDemoModeToggle = useCallback(() => {
+    setDemoMode((current) => !current);
+  }, []);
+
+  const handleSelectZone = useCallback((zoneId: string) => {
+    setSelectedZoneId(zoneId);
+  }, []);
+
+  const handleRunDrill = useCallback(() => {
     setDrillActive((current) => !current);
     setAcknowledged(false);
     setSelectedZoneId('medical-bay-1');
-  }
+  }, []);
 
-  function handleAcknowledge() {
+  const handleAcknowledge = useCallback(() => {
     setAcknowledged(true);
     setDrillActive(false);
-  }
+  }, []);
 
   return (
     <div className="min-h-screen bg-[#F7FBF9] text-ink">
@@ -55,7 +73,7 @@ export function DashboardPage() {
               <h1 className="mt-2 text-3xl font-black text-ink sm:text-4xl">{text.appName}</h1>
               <p className="mt-2 max-w-3xl text-base leading-7 text-zinc-700">{text.heroTitle}</p>
             </div>
-            <LanguageSwitcher language={language} onChange={setLanguage} label={text.language} />
+            <LanguageSwitcher language={language} onChange={handleLanguageChange} label={text.language} />
           </div>
 
           <div className="grid gap-4 rounded-lg border border-emerald-700 bg-emerald-50 p-4 lg:grid-cols-[1.4fr_1fr]">
@@ -69,13 +87,13 @@ export function DashboardPage() {
           </div>
 
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <RoleSelector language={language} role={role} onChange={setRole} label={text.chooseRole} />
+            <RoleSelector language={language} role={role} onChange={handleRoleChange} label={text.chooseRole} />
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 aria-pressed={demoMode}
                 className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-black text-zinc-900 hover:border-emerald-700"
-                onClick={() => setDemoMode((current) => !current)}
+                onClick={handleDemoModeToggle}
               >
                 {text.demoMode}: {demoMode ? text.liveSimulation : text.paused}
               </button>
@@ -94,7 +112,7 @@ export function DashboardPage() {
 
       <main id="main-content" className="mx-auto grid max-w-7xl gap-5 px-4 py-6 sm:px-6 lg:grid-cols-[1.25fr_0.9fr] lg:px-8">
         <div className="grid gap-5">
-          <StadiumMap zones={zones} selectedZoneId={selectedZoneId} language={language} onSelectZone={setSelectedZoneId} />
+          <StadiumMap zones={zones} selectedZoneId={selectedZoneId} language={language} onSelectZone={handleSelectZone} />
           <CrowdStatusPanel zones={zones} language={language} />
         </div>
 

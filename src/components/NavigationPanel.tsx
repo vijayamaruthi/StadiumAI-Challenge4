@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { uiText } from '../data/i18n';
 import type { Language, NavigationPoint, RouteResult, StadiumZone } from '../types';
 import { calculateRoute, listDestinationOptions, routeToText } from '../utils/navigation';
+import { EmptyState } from './common/EmptyState';
+import { LoadingSpinner } from './common/LoadingSpinner';
 
 interface NavigationPanelProps {
   language: Language;
@@ -10,13 +12,14 @@ interface NavigationPanelProps {
   selectedZoneId: string;
 }
 
-export function NavigationPanel({ language, points, zones, selectedZoneId }: NavigationPanelProps) {
+function NavigationPanelComponent({ language, points, zones, selectedZoneId }: NavigationPanelProps) {
   const text = uiText[language];
-  const selectedPoint = points.find((point) => point.zoneId === selectedZoneId) ?? points[0];
+  const selectedPoint = useMemo(() => points.find((point) => point.zoneId === selectedZoneId) ?? points[0], [points, selectedZoneId]);
   const destinations = useMemo(() => listDestinationOptions(points), [points]);
   const [startId, setStartId] = useState(selectedPoint.id);
   const [destinationId, setDestinationId] = useState('exit-e1');
   const [accessibleOnly, setAccessibleOnly] = useState(true);
+  const [isCalculating, setIsCalculating] = useState(false);
   const [route, setRoute] = useState<RouteResult | null>(() =>
     calculateRoute(selectedPoint.id, 'exit-e1', points, zones, true)
   );
@@ -25,9 +28,23 @@ export function NavigationPanel({ language, points, zones, selectedZoneId }: Nav
     setStartId(selectedPoint.id);
   }, [selectedPoint.id]);
 
-  function handleRoute() {
+  const handleRoute = useCallback(() => {
+    setIsCalculating(true);
     setRoute(calculateRoute(startId, destinationId, points, zones, accessibleOnly));
-  }
+    setIsCalculating(false);
+  }, [accessibleOnly, destinationId, points, startId, zones]);
+
+  const handleStartChange = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+    setStartId(event.target.value);
+  }, []);
+
+  const handleDestinationChange = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+    setDestinationId(event.target.value);
+  }, []);
+
+  const handleAccessibleChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setAccessibleOnly(event.target.checked);
+  }, []);
 
   return (
     <section aria-labelledby="navigation-title" className="rounded-lg border border-zinc-200 bg-white p-4 shadow-panel">
@@ -41,7 +58,7 @@ export function NavigationPanel({ language, points, zones, selectedZoneId }: Nav
           <select
             className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-zinc-950"
             value={startId}
-            onChange={(event) => setStartId(event.target.value)}
+            onChange={handleStartChange}
           >
             {points.map((point) => (
               <option key={point.id} value={point.id}>
@@ -56,7 +73,7 @@ export function NavigationPanel({ language, points, zones, selectedZoneId }: Nav
           <select
             className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-zinc-950"
             value={destinationId}
-            onChange={(event) => setDestinationId(event.target.value)}
+            onChange={handleDestinationChange}
           >
             {destinations.map((point) => (
               <option key={point.id} value={point.id}>
@@ -71,7 +88,7 @@ export function NavigationPanel({ language, points, zones, selectedZoneId }: Nav
             type="checkbox"
             className="h-4 w-4 accent-emerald-700"
             checked={accessibleOnly}
-            onChange={(event) => setAccessibleOnly(event.target.checked)}
+            onChange={handleAccessibleChange}
           />
           {text.accessibleRoute}
         </label>
@@ -86,7 +103,9 @@ export function NavigationPanel({ language, points, zones, selectedZoneId }: Nav
       </div>
 
       <div className="mt-4 rounded-lg border border-emerald-700 bg-emerald-50 p-3 text-emerald-950" aria-live="polite">
-        {route ? (
+        {isCalculating ? (
+          <LoadingSpinner label={language === 'hi' ? 'रूट बन रहा है' : 'Calculating route'} />
+        ) : route ? (
           <>
             <p className="font-black">
               {text.routeReady}: {route.minutes} {text.minutes}
@@ -98,9 +117,11 @@ export function NavigationPanel({ language, points, zones, selectedZoneId }: Nav
             {route.crowdWarning && <p className="mt-1 text-sm font-bold text-rose-800">{route.crowdWarning}</p>}
           </>
         ) : (
-          <p className="font-bold">{language === 'hi' ? 'रूट उपलब्ध नहीं है।' : 'Route is not available.'}</p>
+          <EmptyState tone="warning">{language === 'hi' ? 'रूट उपलब्ध नहीं है।' : 'Route is not available.'}</EmptyState>
         )}
       </div>
     </section>
   );
 }
+
+export const NavigationPanel = memo(NavigationPanelComponent);

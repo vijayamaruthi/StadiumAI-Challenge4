@@ -57,13 +57,27 @@ Supported intents:
 ## Architecture
 ```text
 src/
-  components/        Reusable dashboard, assistant, map, alert, and navigation UI
+  components/        Reusable dashboard, assistant, map, alert, common state, and navigation UI
+    ai/              Assistant and recommendation cards
+    alerts/          Alert panel and emergency drill cards
+    common/          Error boundary, loading, and empty states
+    stadium/         Stadium map, zone cards, and crowd status rows
   data/              Stadium zones, facilities, navigation graph, match info, i18n labels
   hooks/             Live demo crowd simulation
   pages/             Main dashboard composition
   tests/             Unit and component tests
+  types/             Centralized AI, stadium, and navigation types
   utils/             AI engine, routing, crowd recommendations, sanitization, formatting
 ```
+
+## Performance Optimizations
+✔ React memoization for reusable map, alert, analytics, assistant, badge, and control components  
+✔ Optimized rendering with stable callbacks and memoized derived dashboard data  
+✔ Cached AI calculations through structured local context, indexed zones, and reusable crowd analysis  
+✔ Efficient routing algorithm using cached navigation indexes and priority-queue pathfinding  
+✔ Error boundaries around the main dashboard with safe recovery UI  
+✔ Type-safe architecture with centralized `src/types/` models and no `any` usage  
+✔ Performance testing for AI response speed, route calculation speed, and large crowd data handling
 
 ## How AI Assistant Works
 Example: `Crowd is high near Gate B`
@@ -107,6 +121,8 @@ Automated tests cover:
 - Navigation route calculation
 - Crowd recommendation logic
 - Component rendering and clickable workflows
+- Performance budgets for AI, routing, and crowd analytics
+- Edge cases for Hindi, emergency, invalid routes, accessibility routing, and malformed input
 
 Run:
 

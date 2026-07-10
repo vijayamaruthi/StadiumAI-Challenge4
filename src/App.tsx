@@ -1,5 +1,13 @@
+import { memo } from 'react';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { DashboardPage } from './pages/DashboardPage';
 
-export default function App() {
-  return <DashboardPage />;
+function App() {
+  return (
+    <ErrorBoundary>
+      <DashboardPage />
+    </ErrorBoundary>
+  );
 }
+
+export default memo(App);

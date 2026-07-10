@@ -8,16 +8,19 @@ import type {
   StadiumZone,
   UserRole
 } from '../types';
-import { findHighestCrowdZone, findLeastCrowdedGate, getZoneCrowdSummary, recommendCrowdActions } from './crowd';
+import { analyzeCrowds, createZoneMap, findLeastCrowdedGate, getZoneCrowdSummary } from './crowd';
 import { getZoneName } from './format';
 import {
   calculateRoute,
+  createNavigationIndex,
   findFacilityByType,
   findNavigationPointForFacility,
   findPointByQuery,
   routeToText
 } from './navigation';
 import { validateUserInput } from './sanitize';
+
+type AssistantResponseDraft = Omit<AssistantResponse, 'timestamp'>;
 
 const intentKeywords: Record<Exclude<Intent, 'unknown'>, string[]> = {
   navigation: [
@@ -137,12 +140,36 @@ function displayZone(zone: StadiumZone | undefined, context: AssistantContext): 
 }
 
 export function detectIntent(input: string): IntentDetection {
-  const normalized = input.toLowerCase();
+  const normalized = input.trim().toLowerCase();
+
+  if (normalized.length === 0) {
+    return {
+      intent: 'unknown',
+      confidence: 0,
+      matchedSignals: []
+    };
+  }
+
   const scored = Object.entries(intentKeywords).map(([intent, keywords]) => {
-    const matchedSignals = keywords.filter((keyword) => normalized.includes(keyword));
+    const matchedSignals: string[] = [];
+    let score = 0;
+
+    keywords.forEach((keyword) => {
+      if (!normalized.includes(keyword)) {
+        return;
+      }
+
+      matchedSignals.push(keyword);
+      score += keyword.includes(' ') || keyword.length > 5 ? 1.25 : 1;
+
+      if (normalized === keyword) {
+        score += 0.5;
+      }
+    });
+
     return {
       intent: intent as Exclude<Intent, 'unknown'>,
-      score: matchedSignals.length,
+      score,
       matchedSignals
     };
   });
@@ -167,7 +194,7 @@ export function detectIntent(input: string): IntentDetection {
 
   return {
     intent: best.intent,
-    confidence: Math.min(0.95, 0.45 + best.score * 0.18),
+    confidence: Math.min(0.98, 0.38 + best.score * 0.16),
     matchedSignals: best.matchedSignals
   };
 }
@@ -224,9 +251,11 @@ function inferDestination(input: string, context: AssistantContext, intent: Inte
 }
 
 function selectedPoint(context: AssistantContext): NavigationPoint {
+  const { pointsById } = createNavigationIndex(context.navigationPoints);
+
   return (
     context.navigationPoints.find((point) => point.zoneId === context.selectedZoneId) ??
-    context.navigationPoints.find((point) => point.id === 'gate-a') ??
+    pointsById.get('gate-a') ??
     context.navigationPoints[0]
   );
 }
@@ -299,8 +328,8 @@ function createRouteResponse(
 }
 
 function roleSpecificStaffAction(role: UserRole, context: AssistantContext): string {
-  const recommendations = recommendCrowdActions(context.zones, role);
-  const top = recommendations[0];
+  const crowdAnalysis = analyzeCrowds(context.zones, role);
+  const top = crowdAnalysis.recommendations[0];
 
   if (!top) {
     return context.language === 'hi'
@@ -311,14 +340,18 @@ function roleSpecificStaffAction(role: UserRole, context: AssistantContext): str
   return context.language === 'hi' ? top.hindiMessage : top.message;
 }
 
-function buildResponse(input: string, context: AssistantContext, detection: IntentDetection): AssistantResponse {
-  const selectedZone = context.zones.find((zone) => zone.id === context.selectedZoneId);
-  const highestCrowd = findHighestCrowdZone(context.zones);
-  const leastCrowdedGate = findLeastCrowdedGate(context.zones);
+function buildResponse(input: string, context: AssistantContext, detection: IntentDetection): AssistantResponseDraft {
+  const zoneMap = createZoneMap(context.zones);
+  const selectedZone = zoneMap.get(context.selectedZoneId);
+  const crowdAnalysis = analyzeCrowds(context.zones, context.role);
+  const highestCrowd = crowdAnalysis.highestCrowdZone;
+  const leastCrowdedGate = crowdAnalysis.leastCrowdedGate;
   const baseEvidence = [
     `Intent signals: ${detection.matchedSignals.join(', ') || 'none'}`,
+    `Confidence score: ${detection.confidence.toFixed(2)}`,
     highestCrowd ? `Highest crowd: ${highestCrowd.name} ${highestCrowd.crowdPercentage}%` : 'No crowd data',
-    selectedZone ? `Selected zone: ${selectedZone.name}` : 'No selected zone'
+    selectedZone ? `Selected zone: ${selectedZone.name}` : 'No selected zone',
+    `High-risk zones: ${crowdAnalysis.highRiskZoneCount}`
   ];
 
   if (detection.intent === 'navigation' || detection.intent === 'accessibility') {
@@ -336,10 +369,9 @@ function buildResponse(input: string, context: AssistantContext, detection: Inte
   }
 
   if (detection.intent === 'crowd-control') {
-    const actions = recommendCrowdActions(context.zones, context.role);
     const targetedZone = findPointByQuery(input, context.navigationPoints);
     const targetZone = targetedZone
-      ? context.zones.find((zone) => zone.id === targetedZone.zoneId)
+      ? zoneMap.get(targetedZone.zoneId)
       : highestCrowd;
     const gateName = leastCrowdedGate ? getZoneName(leastCrowdedGate, context.language) : 'Gate A';
 
@@ -355,7 +387,7 @@ function buildResponse(input: string, context: AssistantContext, detection: Inte
         context.language === 'hi'
           ? `भीड़ कम करने के लिए ${gateName} की ओर routing करें और high-density lane पर staff visibility बढ़ाएं।`
           : `Route people toward ${gateName} and increase staff visibility at the high-density lane.`,
-      actions: actions.map((action) => (context.language === 'hi' ? action.hindiMessage : action.message)),
+      actions: crowdAnalysis.recommendations.map((action) => (context.language === 'hi' ? action.hindiMessage : action.message)),
       severity: targetZone?.crowdLevel === 'critical' ? 'critical' : 'warning',
       evidence: baseEvidence
     };
@@ -444,6 +476,7 @@ function buildResponse(input: string, context: AssistantContext, detection: Inte
 }
 
 export function processAssistantMessage(rawInput: string, context: AssistantContext): AssistantResponse {
+  const timestamp = new Date().toISOString();
   const validation = validateUserInput(rawInput);
 
   if (!validation.ok) {
@@ -460,10 +493,14 @@ export function processAssistantMessage(rawInput: string, context: AssistantCont
           : 'Please enter a short, clear stadium question.',
       actions: [],
       severity: 'warning',
-      evidence: [validation.error ?? 'Invalid input']
+      evidence: [validation.error ?? 'Invalid input'],
+      timestamp
     };
   }
 
   const detection = detectIntent(validation.value);
-  return buildResponse(validation.value, context, detection);
+  return {
+    ...buildResponse(validation.value, context, detection),
+    timestamp
+  };
 }

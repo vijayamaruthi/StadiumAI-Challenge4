@@ -1,5 +1,7 @@
-import type { CrowdLevel, CrowdRecommendation, Language, StadiumZone, UserRole } from '../types';
+import type { CrowdAnalysis, CrowdLevel, CrowdRecommendation, Language, StadiumZone, UserRole } from '../types';
 import { getZoneName } from './format';
+
+const zoneMapCache = new WeakMap<readonly StadiumZone[], Map<string, StadiumZone>>();
 
 export function getCrowdLevel(percentage: number): CrowdLevel {
   if (percentage >= 92) {
@@ -39,13 +41,31 @@ export function updateZoneCrowd(zone: StadiumZone, crowdPercentage: number): Sta
 }
 
 export function findLeastCrowdedGate(zones: StadiumZone[]): StadiumZone | undefined {
-  return zones
-    .filter((zone) => zone.type === 'gate')
-    .sort((a, b) => a.crowdPercentage - b.crowdPercentage)[0];
+  let leastCrowdedGate: StadiumZone | undefined;
+
+  for (const zone of zones) {
+    if (zone.type !== 'gate') {
+      continue;
+    }
+
+    if (!leastCrowdedGate || zone.crowdPercentage < leastCrowdedGate.crowdPercentage) {
+      leastCrowdedGate = zone;
+    }
+  }
+
+  return leastCrowdedGate;
 }
 
 export function findHighestCrowdZone(zones: StadiumZone[]): StadiumZone | undefined {
-  return [...zones].sort((a, b) => b.crowdPercentage - a.crowdPercentage)[0];
+  let highestCrowdZone: StadiumZone | undefined;
+
+  for (const zone of zones) {
+    if (!highestCrowdZone || zone.crowdPercentage > highestCrowdZone.crowdPercentage) {
+      highestCrowdZone = zone;
+    }
+  }
+
+  return highestCrowdZone;
 }
 
 export function getZoneCrowdSummary(zone: StadiumZone, language: Language): string {
@@ -60,29 +80,103 @@ export function getZoneCrowdSummary(zone: StadiumZone, language: Language): stri
 
 export function recommendCrowdActions(zones: StadiumZone[], role: UserRole): CrowdRecommendation[] {
   const leastCrowdedGate = findLeastCrowdedGate(zones);
+  const recommendations: CrowdRecommendation[] = [];
 
-  return zones
-    .filter((zone) => zone.crowdLevel === 'high' || zone.crowdLevel === 'critical')
-    .map((zone) => {
-      const urgent = zone.crowdLevel === 'critical';
-      const recommendedStaff = Math.max(zone.staffAssigned + (urgent ? 6 : 3), zone.staffAssigned);
-      const roleAction =
-        role === 'fan'
-          ? `Use ${leastCrowdedGate?.name ?? 'a lower-crowd gate'} and follow steward signage.`
-          : `Deploy ${recommendedStaff - zone.staffAssigned} more stewards and open overflow lanes.`;
-      const hindiRoleAction =
-        role === 'fan'
-          ? `${leastCrowdedGate?.hindiName ?? 'कम भीड़ वाले गेट'} का उपयोग करें और steward signage का पालन करें।`
-          : `${recommendedStaff - zone.staffAssigned} अतिरिक्त steward भेजें और overflow lanes खोलें।`;
+  for (const zone of zones) {
+    if (zone.crowdLevel !== 'high' && zone.crowdLevel !== 'critical') {
+      continue;
+    }
 
-      return {
-        zoneId: zone.id,
-        priority: urgent ? 'urgent' : 'action',
-        message: `${zone.name} needs attention at ${zone.crowdPercentage}%. ${roleAction}`,
-        hindiMessage: `${zone.hindiName} पर ${zone.crowdPercentage}% भीड़ है। ${hindiRoleAction}`,
-        recommendedStaff
-      };
+    const urgent = zone.crowdLevel === 'critical';
+    const recommendedStaff = Math.max(zone.staffAssigned + (urgent ? 6 : 3), zone.staffAssigned);
+    const roleAction =
+      role === 'fan'
+        ? `Use ${leastCrowdedGate?.name ?? 'a lower-crowd gate'} and follow steward signage.`
+        : `Deploy ${recommendedStaff - zone.staffAssigned} more stewards and open overflow lanes.`;
+    const hindiRoleAction =
+      role === 'fan'
+        ? `${leastCrowdedGate?.hindiName ?? 'कम भीड़ वाले गेट'} का उपयोग करें और steward signage का पालन करें।`
+        : `${recommendedStaff - zone.staffAssigned} अतिरिक्त steward भेजें और overflow lanes खोलें।`;
+
+    recommendations.push({
+      zoneId: zone.id,
+      priority: urgent ? 'urgent' : 'action',
+      message: `${zone.name} needs attention at ${zone.crowdPercentage}%. ${roleAction}`,
+      hindiMessage: `${zone.hindiName} पर ${zone.crowdPercentage}% भीड़ है। ${hindiRoleAction}`,
+      recommendedStaff
     });
+  }
+
+  return recommendations;
+}
+
+export function createZoneMap(zones: readonly StadiumZone[]): Map<string, StadiumZone> {
+  const cached = zoneMapCache.get(zones);
+
+  if (cached) {
+    return cached;
+  }
+
+  const zoneMap = new Map(zones.map((zone) => [zone.id, zone]));
+  zoneMapCache.set(zones, zoneMap);
+  return zoneMap;
+}
+
+export function analyzeCrowds(zones: StadiumZone[], role: UserRole): CrowdAnalysis {
+  let highestCrowdZone: StadiumZone | undefined;
+  let leastCrowdedGate: StadiumZone | undefined;
+  let totalCrowd = 0;
+  let totalStaff = 0;
+  let highRiskZoneCount = 0;
+  const highRiskZones: StadiumZone[] = [];
+
+  for (const zone of zones) {
+    totalCrowd += zone.crowdPercentage;
+    totalStaff += zone.staffAssigned;
+
+    if (!highestCrowdZone || zone.crowdPercentage > highestCrowdZone.crowdPercentage) {
+      highestCrowdZone = zone;
+    }
+
+    if (zone.type === 'gate' && (!leastCrowdedGate || zone.crowdPercentage < leastCrowdedGate.crowdPercentage)) {
+      leastCrowdedGate = zone;
+    }
+
+    if (zone.crowdLevel === 'high' || zone.crowdLevel === 'critical') {
+      highRiskZoneCount += 1;
+      highRiskZones.push(zone);
+    }
+  }
+
+  const recommendations: CrowdRecommendation[] = highRiskZones.map((zone): CrowdRecommendation => {
+    const urgent = zone.crowdLevel === 'critical';
+    const recommendedStaff = zone.staffAssigned + (urgent ? 6 : 3);
+    const roleAction =
+      role === 'fan'
+        ? `Use ${leastCrowdedGate?.name ?? 'a lower-crowd gate'} and follow steward signage.`
+        : `Deploy ${recommendedStaff - zone.staffAssigned} more stewards and open overflow lanes.`;
+    const hindiRoleAction =
+      role === 'fan'
+        ? `${leastCrowdedGate?.hindiName ?? 'कम भीड़ वाले गेट'} का उपयोग करें और steward signage का पालन करें।`
+        : `${recommendedStaff - zone.staffAssigned} अतिरिक्त steward भेजें और overflow lanes खोलें।`;
+
+    return {
+      zoneId: zone.id,
+      priority: urgent ? 'urgent' : 'action',
+      message: `${zone.name} needs attention at ${zone.crowdPercentage}%. ${roleAction}`,
+      hindiMessage: `${zone.hindiName} पर ${zone.crowdPercentage}% भीड़ है। ${hindiRoleAction}`,
+      recommendedStaff
+    };
+  });
+
+  return {
+    highestCrowdZone,
+    leastCrowdedGate,
+    averageCrowd: zones.length > 0 ? Math.round(totalCrowd / zones.length) : 0,
+    totalStaff,
+    highRiskZoneCount,
+    recommendations
+  };
 }
 
 export function getCrowdTrendLabel(percentage: number, language: Language): string {

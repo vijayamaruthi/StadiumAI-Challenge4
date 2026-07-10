@@ -1,3 +1,4 @@
+import { memo, useCallback } from 'react';
 import { languageNames } from '../data/i18n';
 import type { Language } from '../types';
 import { cn } from '../utils/format';
@@ -8,7 +9,10 @@ interface LanguageSwitcherProps {
   label: string;
 }
 
-export function LanguageSwitcher({ language, onChange, label }: LanguageSwitcherProps) {
+function LanguageSwitcherComponent({ language, onChange, label }: LanguageSwitcherProps) {
+  const handleEnglish = useCallback(() => onChange('en'), [onChange]);
+  const handleHindi = useCallback(() => onChange('hi'), [onChange]);
+
   return (
     <div aria-label={label} className="flex items-center gap-2" role="group">
       {(['en', 'hi'] as const).map((item) => (
@@ -22,7 +26,7 @@ export function LanguageSwitcher({ language, onChange, label }: LanguageSwitcher
               ? 'border-emerald-700 bg-emerald-700 text-white'
               : 'border-zinc-300 bg-white text-zinc-900 hover:border-emerald-700'
           )}
-          onClick={() => onChange(item)}
+          onClick={item === 'en' ? handleEnglish : handleHindi}
         >
           {languageNames[item]}
         </button>
@@ -30,3 +34,5 @@ export function LanguageSwitcher({ language, onChange, label }: LanguageSwitcher
     </div>
   );
 }
+
+export const LanguageSwitcher = memo(LanguageSwitcherComponent);

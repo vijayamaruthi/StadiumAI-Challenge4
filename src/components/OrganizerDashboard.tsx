@@ -1,7 +1,10 @@
+import { memo, useMemo } from 'react';
 import { uiText } from '../data/i18n';
 import type { Language, MatchInfo, StadiumZone, UserRole } from '../types';
-import { findHighestCrowdZone, recommendCrowdActions } from '../utils/crowd';
+import { analyzeCrowds } from '../utils/crowd';
 import { formatPercent, getZoneName } from '../utils/format';
+import { RecommendationCard } from './ai/RecommendationCard';
+import { EmptyState } from './common/EmptyState';
 import { MetricCard } from './MetricCard';
 
 interface OrganizerDashboardProps {
@@ -11,13 +14,10 @@ interface OrganizerDashboardProps {
   role: UserRole;
 }
 
-export function OrganizerDashboard({ language, zones, matchInfo, role }: OrganizerDashboardProps) {
+function OrganizerDashboardComponent({ language, zones, matchInfo, role }: OrganizerDashboardProps) {
   const text = uiText[language];
-  const highest = findHighestCrowdZone(zones);
-  const averageCrowd = Math.round(zones.reduce((total, zone) => total + zone.crowdPercentage, 0) / zones.length);
-  const totalStaff = zones.reduce((total, zone) => total + zone.staffAssigned, 0);
-  const highZones = zones.filter((zone) => zone.crowdLevel === 'high' || zone.crowdLevel === 'critical').length;
-  const recommendations = recommendCrowdActions(zones, role).slice(0, 3);
+  const crowdAnalysis = useMemo(() => analyzeCrowds(zones, role), [role, zones]);
+  const recommendations = useMemo(() => crowdAnalysis.recommendations.slice(0, 3), [crowdAnalysis.recommendations]);
 
   return (
     <section aria-labelledby="dashboard-title" className="rounded-lg border border-zinc-200 bg-white p-4 shadow-panel">
@@ -28,17 +28,21 @@ export function OrganizerDashboard({ language, zones, matchInfo, role }: Organiz
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <MetricCard
           label={language === 'hi' ? 'औसत भीड़' : 'Average crowd'}
-          value={formatPercent(averageCrowd)}
-          helper={highest ? `${language === 'hi' ? 'शीर्ष दबाव' : 'Top pressure'}: ${getZoneName(highest, language)}` : '-'}
+          value={formatPercent(crowdAnalysis.averageCrowd)}
+          helper={
+            crowdAnalysis.highestCrowdZone
+              ? `${language === 'hi' ? 'शीर्ष दबाव' : 'Top pressure'}: ${getZoneName(crowdAnalysis.highestCrowdZone, language)}`
+              : '-'
+          }
         />
         <MetricCard
           label={language === 'hi' ? 'High-risk zones' : 'High-risk zones'}
-          value={String(highZones)}
+          value={String(crowdAnalysis.highRiskZoneCount)}
           helper={language === 'hi' ? 'AI routing में शामिल' : 'Included in AI routing'}
         />
         <MetricCard
           label={language === 'hi' ? 'स्टाफ ऑन डेक' : 'Staff on deck'}
-          value={String(totalStaff)}
+          value={String(crowdAnalysis.totalStaff)}
           helper={language === 'hi' ? 'ज़ोन assignments active' : 'Zone assignments active'}
         />
         <MetricCard
@@ -71,13 +75,17 @@ export function OrganizerDashboard({ language, zones, matchInfo, role }: Organiz
       <div className="mt-5">
         <h3 className="font-black text-ink">{text.recommendations}</h3>
         <ul className="mt-3 grid gap-2">
-          {recommendations.map((item) => (
-            <li key={item.zoneId} className="rounded-lg border border-zinc-200 p-3 text-sm text-zinc-700">
-              {language === 'hi' ? item.hindiMessage : item.message}
+          {recommendations.length > 0 ? (
+            recommendations.map((item) => <RecommendationCard key={item.zoneId} recommendation={item} language={language} />)
+          ) : (
+            <li>
+              <EmptyState>{language === 'hi' ? 'फिलहाल कोई नई सिफारिश नहीं है।' : 'No new recommendations right now.'}</EmptyState>
             </li>
-          ))}
+          )}
         </ul>
       </div>
     </section>
   );
 }
+
+export const OrganizerDashboard = memo(OrganizerDashboardComponent);
